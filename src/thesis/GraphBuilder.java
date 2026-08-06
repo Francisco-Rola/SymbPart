@@ -32,15 +32,18 @@ public class GraphBuilder {
 	    
 	    System.out.println("Time to build initial symbolic graph (pre splitting): " + elapsedTime);
 	    
-		printGraph(graph); 
+		//printGraph(graph); 
 		
 		System.out.println("Running graph splitter");
 		
 		NewSplitter splitter = new NewSplitter();
-		
-		graph = splitter.splitGraph(graph);
+
+		splitter.liveProfiling = true;
+		splitter.verboseBenchmark = true;
+		splitter.liveProfilingIntervalMs = 5_000L;
+		splitter.splitGraph(graph);
 				
-		printGraph(graph);
+		//printGraph(graph);
 		
 		System.out.println("Running graph partitioner");
 		
@@ -62,7 +65,7 @@ public class GraphBuilder {
 	    
 	    CatalystEvaluation evaluation = new CatalystEvaluation(partitioner);
 	    
-	    evaluation.evaluateCatalyst(workload, noP);
+	    //evaluation.evaluateCatalyst(workload, noP);
 
 
 	}
@@ -96,7 +99,7 @@ public class GraphBuilder {
 				GraphVertex gv = new GraphVertex(sigma, v.getTxProfile());
 				// store it in the graph
 				graph.put(gv, new ArrayList<>());
-				System.out.println("Vertex added successfully");
+				//System.out.println("Vertex added successfully");
 				continue;
 			}
 		} catch (IOException e1) {

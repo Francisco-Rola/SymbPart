@@ -1,6 +1,7 @@
 package thesis;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -36,38 +37,63 @@ public class Partitioner {
 		this.splitter = splitter;
 	}
 
-	// method that invokes METIS to partition graph and prints result
 	public void partitionGraph() {
-		// command to run METIS
-		String command = "./resources/gpmetis -ufactor=100 metis.txt " + noParts;
-		// run the command
-        try {
-			Runtime.getRuntime().exec(command);
-			// output goes to a file
-			File metisOut = new File("metis.txt.part."+ noParts);
-		      Scanner myReader = new Scanner(metisOut);
-		      int vertex = 1;
-		      while (myReader.hasNextLine()) {
-		    	// each vertex gets an assigned partition
-		        String data = myReader.nextLine();
-		        // data contains part for vertex 
-		        System.out.println(data);
-		        for (Map.Entry<GraphVertex, ArrayList<GraphEdge>> entry : graph.entrySet()) {
-		        	if (vertex == entry.getKey().getVertexID()) {
-		        		 // store mapping between vertex and part
-				        vertexPart.put(entry.getKey(), Integer.parseInt(data));
-				        vertex++;
-				        break;
-		        	}		
-		        }
-		      }
-		      myReader.close();
-		} catch (IOException e) {
-			System.out.println("Error while runnning METIS command");
-			e.printStackTrace();
-		}
-        // build partitioning logic        
-        buildPartLogic();
+	    try {
+	        ProcessBuilder pb = new ProcessBuilder(
+	            "./resources/gpmetis",
+	            "-ufactor=100",
+	            "metis.txt",
+	            String.valueOf(noParts)
+	        );
+
+	        pb.redirectErrorStream(true);
+
+	        Process process = pb.start();
+
+	        Scanner output = new Scanner(process.getInputStream());
+	        while (output.hasNextLine()) {
+	            System.out.println(output.nextLine());
+	        }
+	        output.close();
+
+	        int exitCode = process.waitFor();
+
+	        if (exitCode != 0) {
+	            System.out.println("METIS failed with exit code " + exitCode);
+	            return;
+	        }
+
+	        File metisOut = new File("metis.txt.part." + noParts);
+
+	        if (!metisOut.exists()) {
+	            throw new FileNotFoundException(
+	                "Expected METIS output file not found: " + metisOut.getAbsolutePath()
+	            );
+	        }
+
+	        Scanner myReader = new Scanner(metisOut);
+	        int vertex = 1;
+
+	        while (myReader.hasNextLine()) {
+	            String data = myReader.nextLine();
+
+	            for (Map.Entry<GraphVertex, ArrayList<GraphEdge>> entry : graph.entrySet()) {
+	                if (vertex == entry.getKey().getVertexID()) {
+	                    vertexPart.put(entry.getKey(), Integer.parseInt(data));
+	                    vertex++;
+	                    break;
+	                }
+	            }
+	        }
+
+	        myReader.close();
+
+	    } catch (IOException | InterruptedException e) {
+	        System.out.println("Error while running METIS command");
+	        e.printStackTrace();
+	    }
+
+	    buildPartLogic();
 	}
 	
 	// method that creates partitioning logic

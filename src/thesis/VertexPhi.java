@@ -206,6 +206,8 @@ public class VertexPhi {
 			if (w == -1 )
 				return (rubisRegion * 100000) + rubisUsers;
 			return w;
+		case 3:
+			return w * 100 + customer * 10000 + district;
 		case 5:
 			return w * 100 + customer * 10000 + district;
 		case 6:

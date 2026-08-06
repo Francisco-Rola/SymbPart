@@ -43,8 +43,8 @@ public class GraphEdge {
 		this.eRho = eRho;
 		this.ePhi = ePhi;
 		this.edgeWeight = weight;
-		System.out.println("Edge S:" + src + " D:" + dest+
-				" T:" + eRho.getRho().substring(0, eRho.getRho().indexOf(">") - 1) +  " W:" +  this.edgeWeight);
+		/*System.out.println("Edge S:" + src + " D:" + dest+
+				" T:" + eRho.getRho().substring(0, eRho.getRho().indexOf(">") - 1) +  " W:" +  this.edgeWeight); */
 	}
 	
 	// special constructor for different Mathematica format
