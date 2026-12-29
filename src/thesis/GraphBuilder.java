@@ -1,139 +1,72 @@
 package thesis;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.Map;
 
-/// class responsible for building the initial graph and invoking the split
+/** Builds one plan from saved symbolic execution profiles. */
 public class GraphBuilder {
-	// initial graph built from SE information	
-	private static LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph = new LinkedHashMap<>();
-	
-	// scaling parameters
-	public static int noW;
-	public static int noP;
-	
-	// method that starts the graph building process, constructor
-	public GraphBuilder(int workload, int noW, int noP) {
-		
-		// store parameters
-		GraphBuilder.noW = noW;
-		GraphBuilder.noP = noP;
-		
-		System.out.println("Running graph builder");
-		
-		// start the clock
-		long startTimeTotal = System.currentTimeMillis();
-		buildGraph(workload);
-		long stopTimeGraphInitial = System.currentTimeMillis();
-		
-	    long elapsedTime = stopTimeGraphInitial - startTimeTotal;
-	    
-	    System.out.println("Time to build initial symbolic graph (pre splitting): " + elapsedTime);
-	    
-		//printGraph(graph); 
-		
-		System.out.println("Running graph splitter");
-		
-		NewSplitter splitter = new NewSplitter();
+  private final WorkloadSchema schema;
+  private final int partitions;
+  private final String[] files;
 
-		splitter.liveProfiling = true;
-		splitter.verboseBenchmark = true;
-		splitter.liveProfilingIntervalMs = 5_000L;
-		splitter.splitGraph(graph);
-				
-		//printGraph(graph);
-		
-		System.out.println("Running graph partitioner");
-		
-		long startTimePartitioning = System.currentTimeMillis();
-		
-		Partitioner partitioner = new Partitioner(graph, splitter);
-		
-		partitioner.partitionGraph();   
-		
-	    long stopTimePartitioning = System.currentTimeMillis();
+  private GraphBuilder(WorkloadSchema schema, int partitions, String directory, String... files) {
+    if (partitions < 2) throw new IllegalArgumentException("METIS needs at least two partitions");
+    this.schema = schema;
+    this.partitions = partitions;
+    this.files = files;
+    java.nio.file.Path root =
+        java.nio.file.Paths.get(Settings.value("profiles", "profiles"), directory);
+    for (int i = 0; i < files.length; i++) files[i] = root.resolve(files[i]).toString();
+  }
 
-	    elapsedTime = stopTimePartitioning - startTimePartitioning;
-	    
-	    System.out.println("Time to build partition graph and build logic: " + elapsedTime);
+  static GraphBuilder tpcc(int warehouses, int partitions) {
+    return new GraphBuilder(
+        WorkloadSchema.tpcc(warehouses),
+        partitions,
+        "tpcc",
+        "payment_new.txt",
+        "order_new.txt",
+        "delivery_new.txt",
+        "order_status_experiment.txt",
+        "stock_level_experiment.txt");
+  }
 
-	    elapsedTime = stopTimePartitioning - startTimeTotal;
-	    
-	    System.out.println("\nTotal execution time: " + elapsedTime); 
-	    
-	    CatalystEvaluation evaluation = new CatalystEvaluation(partitioner);
-	    
-	    //evaluation.evaluateCatalyst(workload, noP);
+  static GraphBuilder rubis(int partitions) {
+    return new GraphBuilder(
+        WorkloadSchema.rubis(),
+        partitions,
+        "rubis",
+        "registeruser_experiment.txt",
+        "registeritem_experiment.txt",
+        "storebuy_experiment.txt",
+        "storebid_experiment.txt",
+        "storecomment_experiment.txt");
+  }
 
-
-	}
-	
-	// method that builds graph from SE files
-	private static void buildGraph(int workload) {
-		try {
-			// TPCC
-			if (workload == 1) {
-				String[] files = {"payment_new.txt", "order_new.txt", "delivery_new.txt",
-						"order_status_experiment.txt", "stock_level_experiment.txt"}; 
-				//String[] files = {"payment_new.txt"};
-				// obtain vertices from SE tree
-				new SEParser(files);
-			}
-			// RUBIS
-			else {
-				String[] files = {"registeruser_experiment.txt", "registeritem_experiment.txt",
-						"storebuy_experiment.txt", "storebid_experiment.txt","storecomment_experiment.txt"};
-				// obtain vertices from SE tree
-				new SEParser(files);
-			}
-			
-			// after obtaining vertices from SE need to make them disjoint
-			ArrayList<Vertex> seVertices = SEParser.getVertices();
-			// iterate through SE vertices to add them to graph
-			for (Vertex v: seVertices) {
-				// build vertex sigma to identify items in V
-				VertexSigma sigma = new VertexSigma(v.getRhos());
-				// build a graph vertex 
-				GraphVertex gv = new GraphVertex(sigma, v.getTxProfile());
-				// store it in the graph
-				graph.put(gv, new ArrayList<>());
-				//System.out.println("Vertex added successfully");
-				continue;
-			}
-		} catch (IOException e1) {
-			System.out.println("Unable to parse through SE files");
-			e1.printStackTrace();
-		}
-	}
-	
-	// debug and presentation method
-	public static void printGraph(LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph) {
-		int noVertices = 1;
-		for (Map.Entry<GraphVertex, ArrayList<GraphEdge>> entry: graph.entrySet()) {
-			System.out.println("Printing vertex no " + noVertices);
-			entry.getKey().printVertex();
-			System.out.println("Printing edges for vertex no " + noVertices);
-			for (GraphEdge e: entry.getValue()) {
-				e.printEdge();
-			}
-			System.out.println("--------------------------");
-			noVertices++;
-		}
-	}
-	
-	// build graph and feed it to splitter and partitioner
-	public static void main(String[] args) {
-		
-		
-
-		
-		
-	
-
-						
-		
-
-	}
+  Partitioner plan() {
+    NewSplitter splitter = new NewSplitter(schema, partitions);
+    SEParser parser;
+    long start = System.nanoTime();
+    try {
+      parser = new SEParser(files);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to load symbolic profiles", e);
+    }
+    LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> input = new LinkedHashMap<>();
+    for (Vertex v : parser.getVertices()) {
+      input.put(
+          new GraphVertex(new VertexSigma(v.getRhos(), schema), v.getTxProfile()),
+          new ArrayList<>());
+    }
+    if (input.isEmpty()) throw new IllegalStateException("No symbolic profiles found");
+    splitter.liveProfiling = true;
+    LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> split = splitter.splitGraph(input);
+    // METIS row i describes split vertex i, not the original transaction profile.
+    Partitioner result = new Partitioner(split, partitions);
+    result.partitionGraph(splitter.metisFile.toPath());
+    System.out.println("Total planning time (ms): " + (System.nanoTime() - start) / 1_000_000);
+    return result;
+  }
 }

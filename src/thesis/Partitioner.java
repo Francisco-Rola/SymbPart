@@ -1,140 +1,83 @@
 package thesis;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileWriter;
-import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Scanner;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.List;
 
-
-
-// class responsible for partitioning graph and presenting output
+/** Translate METIS rows back to the corresponding split vertices. */
 public class Partitioner {
-	
-	// no partitions desired 
-	private static int noParts = GraphBuilder.noP;
-	
-	// graph under partitioning
-	private LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph;
-	
-	// splitter used
-	private NewSplitter splitter;
-	
-	// mapping between vertex and part
-	private LinkedHashMap<GraphVertex, Integer> vertexPart = new LinkedHashMap<>();
-	
-	// map that given a tx profile gives associated rules to part mapping
-	LinkedHashMap<Integer,LinkedHashMap<Split, Integer>> splitRules = new LinkedHashMap<>();
-	
-	// default constructor for partitioner, receives a graph and stores it
-	public Partitioner(LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph, NewSplitter splitter) {
-		this.graph = graph;
-		this.splitter = splitter;
-	}
+  private final LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph;
+  private final int partitions;
+  private final LinkedHashMap<Integer, LinkedHashMap<Split, Integer>> splitRules =
+      new LinkedHashMap<>();
 
-	public void partitionGraph() {
-	    try {
-	        ProcessBuilder pb = new ProcessBuilder(
-	            "./resources/gpmetis",
-	            "-ufactor=100",
-	            "metis.txt",
-	            String.valueOf(noParts)
-	        );
+  Partitioner(LinkedHashMap<GraphVertex, ArrayList<GraphEdge>> graph, int partitions) {
+    this.graph = graph;
+    this.partitions = partitions;
+  }
 
-	        pb.redirectErrorStream(true);
+  void partitionGraph(Path input) {
+    Path report = input.resolveSibling("vertices.tsv");
+    try {
+      java.nio.file.Files.deleteIfExists(report);
+      List<String> rows = MetisRunner.partition(input, partitions, graph.size(), true);
+      readAssignments(rows);
+      java.nio.file.Files.write(report, describe(rows));
+    } catch (java.io.IOException failure) {
+      throw new java.io.UncheckedIOException("Cannot write " + report, failure);
+    }
+  }
 
-	        Process process = pb.start();
+  // Keep the entire conjunction for each split vertex, including profiles with no splits.
+  List<String> describe(List<String> rows) {
+    List<String> lines = new ArrayList<>();
+    lines.add("vertex\tprofile\tweight\tpartition\tbounds");
+    for (GraphVertex vertex : graph.keySet()) {
+      java.util.StringJoiner bounds = new java.util.StringJoiner(" AND ");
+      for (Split split : vertex.getSigma().getSplits())
+        bounds.add(
+            split.getSplitParam()
+                + "=["
+                + split.getLowerBound()
+                + ","
+                + split.getUpperBound()
+                + "]");
+      int id = vertex.getVertexID();
+      lines.add(
+          id
+              + "\t"
+              + vertex.getTxProfile()
+              + "\t"
+              + vertex.getVertexWeight()
+              + "\t"
+              + rows.get(id - 1).trim()
+              + "\t"
+              + bounds);
+    }
+    return lines;
+  }
 
-	        Scanner output = new Scanner(process.getInputStream());
-	        while (output.hasNextLine()) {
-	            System.out.println(output.nextLine());
-	        }
-	        output.close();
+  void readAssignments(List<String> rows) {
+    if (rows.size() != graph.size())
+      throw new IllegalArgumentException(
+          "Expected " + graph.size() + " METIS rows, got " + rows.size());
+    LinkedHashMap<Integer, LinkedHashMap<Split, Integer>> rules = new LinkedHashMap<>();
+    int index = 0;
+    for (GraphVertex vertex : graph.keySet()) {
+      int part = Integer.parseInt(rows.get(index).trim());
+      if (vertex.getVertexID() != ++index || part < 0 || part >= partitions) {
+        throw new IllegalArgumentException("Invalid METIS assignment at row " + index);
+      }
+      for (Split split : vertex.getSigma().getSplits()) {
+        rules.computeIfAbsent(vertex.getTxProfile(), key -> new LinkedHashMap<>()).put(split, part);
+      }
+    }
+    splitRules.clear();
+    splitRules.putAll(rules);
+  }
 
-	        int exitCode = process.waitFor();
-
-	        if (exitCode != 0) {
-	            System.out.println("METIS failed with exit code " + exitCode);
-	            return;
-	        }
-
-	        File metisOut = new File("metis.txt.part." + noParts);
-
-	        if (!metisOut.exists()) {
-	            throw new FileNotFoundException(
-	                "Expected METIS output file not found: " + metisOut.getAbsolutePath()
-	            );
-	        }
-
-	        Scanner myReader = new Scanner(metisOut);
-	        int vertex = 1;
-
-	        while (myReader.hasNextLine()) {
-	            String data = myReader.nextLine();
-
-	            for (Map.Entry<GraphVertex, ArrayList<GraphEdge>> entry : graph.entrySet()) {
-	                if (vertex == entry.getKey().getVertexID()) {
-	                    vertexPart.put(entry.getKey(), Integer.parseInt(data));
-	                    vertex++;
-	                    break;
-	                }
-	            }
-	        }
-
-	        myReader.close();
-
-	    } catch (IOException | InterruptedException e) {
-	        System.out.println("Error while running METIS command");
-	        e.printStackTrace();
-	    }
-
-	    buildPartLogic();
-	}
-	
-	// method that creates partitioning logic
-	public void buildPartLogic() {
-		// each vertex will lead to partition rules due to its splits
-		for (Map.Entry<GraphVertex, Integer> entry : vertexPart.entrySet()) {
-			// get partition
-			int part = entry.getValue().intValue();
-			// get txProfile
-			int txProfile = entry.getKey().getTxProfile();
-			// get splits
-			ArrayList<Split> splits = entry.getKey().getSigma().getSplits();
-			// build map between rules and part
-			for (Split split: splits) {
-				if (splitRules.containsKey(txProfile)) {
-					splitRules.get(txProfile).put(split, part);
-				}
-				else {
-					LinkedHashMap<Split, Integer> ruleToPart = new LinkedHashMap<>();
-					ruleToPart.put(split, part);
-					splitRules.put(txProfile, ruleToPart);
-				}			
-			}
-		}
-		// print out the partitioning results
-		for (Map.Entry<Integer, LinkedHashMap<Split, Integer>> profileRules : splitRules.entrySet()) {
-			System.out.println("Tx profile: " + profileRules.getKey());
-			// print out all rules for profile
-			for (Map.Entry<Split, Integer> rules : profileRules.getValue().entrySet()) {
-				rules.getKey().printRule(rules.getValue());
-			}
-		}
-	}
-
-	// methos that returns part logic computed
-	public LinkedHashMap<Integer,LinkedHashMap<Split, Integer>> getPartLogic() {
-		return this.splitRules;
-	}
-	
-	// method that retrieves number of parts used by partitioner
-	public static int getNoParts() {
-		return noParts;
-	}
+  public LinkedHashMap<Integer, LinkedHashMap<Split, Integer>> getPartLogic() {
+    return splitRules;
+  }
 }

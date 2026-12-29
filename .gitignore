@@ -1,2 +1,18 @@
 /bin/
 /target/
+/solver-tmp/
+/metis.txt
+/metis.txt.part.*
+/metistrain.txt
+/metistrain.txt.part.*
+/schism.txt
+/schismtrain.arff
+/schismtrain.arff.csv
+/counts.cnf
+/SMTfile*.smt2
+/dependency-reduced-pom.xml
+
+# Eclipse workspace files
+/.classpath
+/.project
+/.settings/

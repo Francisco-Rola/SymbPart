@@ -1,0 +1,21 @@
+name: SymbPart
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  planner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: sudo apt-get update && sudo apt-get install -y libgmp-dev libmetis5
+      - run: make test test-solver
+      - run: make demo demo-solver
+      - run: make regression schism-smoke
+      - run: git diff --exit-code

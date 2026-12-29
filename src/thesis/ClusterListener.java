@@ -1,32 +1,29 @@
 package thesis;
 
-
 import java.util.concurrent.CountDownLatch;
-
 import org.infinispan.notifications.Listener;
 import org.infinispan.notifications.cachemanagerlistener.annotation.ViewChanged;
 import org.infinispan.notifications.cachemanagerlistener.event.ViewChangedEvent;
 
 @Listener
 public class ClusterListener {
-	
-   CountDownLatch clusterFormedLatch = new CountDownLatch(1);
-   CountDownLatch shutdownLatch = new CountDownLatch(1);
-   private final int expectedNodes;
 
-   public ClusterListener(int expectedNodes) {
-      this.expectedNodes = expectedNodes;
-   }
+  CountDownLatch clusterFormedLatch = new CountDownLatch(1);
+  CountDownLatch shutdownLatch = new CountDownLatch(1);
+  private final int expectedNodes;
 
-   @ViewChanged
-   public void viewChanged(ViewChangedEvent event) {
-      System.out.printf("---- View changed: %s ----\n", event.getNewMembers());
+  public ClusterListener(int expectedNodes) {
+    this.expectedNodes = expectedNodes;
+  }
 
-      if (event.getCacheManager().getMembers().size() == expectedNodes) {
-         clusterFormedLatch.countDown();
-      } else if (event.getNewMembers().size() < event.getOldMembers().size()) {
-         shutdownLatch.countDown();
-      }
-   }
+  @ViewChanged
+  public void viewChanged(ViewChangedEvent event) {
+    System.out.printf("---- View changed: %s ----\n", event.getNewMembers());
 
+    if (event.getCacheManager().getMembers().size() == expectedNodes) {
+      clusterFormedLatch.countDown();
+    } else if (event.getNewMembers().size() < event.getOldMembers().size()) {
+      shutdownLatch.countDown();
+    }
+  }
 }

@@ -2,179 +2,39 @@ package thesis;
 
 import org.infinispan.distribution.ch.KeyPartitioner;
 
-public class CustomKeyPartitioner implements KeyPartitioner {
+/** Archived deployment rules. These do not load a newly computed METIS plan. */
+public final class CustomKeyPartitioner implements KeyPartitioner {
+  private final int system;
+  private final int experiment;
 
-	private int experimentNo;
-	private int systemNo;
-	
-	public CustomKeyPartitioner() {
-		
-	}
+  public CustomKeyPartitioner(int system, int experiment) {
+    if (system < 1 || system > 2 || experiment < 1 || experiment > 3)
+      throw new IllegalArgumentException("Invalid TPC-C routing selector");
+    this.system = system;
+    this.experiment = experiment;
+  }
 
-	// aux function to get integer until new char
-	private static int getIDfromParam(String key, String param) {
-		// String to store results
-		String result = "";
-		// String to read integer from
-		String intValue = key.substring(key.indexOf(param) + 1);
-		// Remove extra
-		for (int i = 0; i < intValue.length(); i++) {
-			if (Character.isDigit(intValue.charAt(i))) {
-				result += intValue.charAt(i);
-			}
-			else {
-				break;
-			}
-		}
-		return Integer.parseInt(result);
-	}
+  int nodes() {
+    return experiment == 3 ? 5 : 2;
+  }
 
-	@Override
-	public int getSegment(Object key) {
-		
-		this.experimentNo = TPCC.experimentNo;
-		this.systemNo = TPCC.systemNo;
-		
-		String keyString = key.toString();
+  void validateNode(int node) {
+    if (node < 0 || node >= nodes())
+      throw new IllegalArgumentException("Expected node ID 0.." + (nodes() - 1));
+  }
 
-		// Catalyst TPCC 1w2p
-		if (experimentNo == 1 && systemNo == 1) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}				
-			else if (keyString.contains("d")) {
-				if (getIDfromParam(keyString, "d") <= 5)
-					return 0;
-				else 
-					return 1;
-			}
-			else {
-				return 0;
-			}
-		}
-		// Catalyst TPCC 2w2p
-		if (experimentNo == 2 && systemNo == 1) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}
-			else if (keyString.contains("w")) {
-				if (getIDfromParam(keyString, "w") == 1)
-					return 0;
-				else 
-					return 1;
-			}
-			else {
-				return 0;
-			}
-		}
-		// Catalyst TPCC 1w5p
-		if (experimentNo == 3 && systemNo == 1) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}				
-			else if (keyString.contains("d")) {
-				if (getIDfromParam(keyString, "d") <= 2)
-					return 0;
-				else if (getIDfromParam(keyString, "d") <= 4)
-					return 1;
-				else if (getIDfromParam(keyString, "d") <= 6)
-					return 2;
-				else if (getIDfromParam(keyString, "d") <= 8)
-					return 3;
-				else if (getIDfromParam(keyString, "d") <= 10)
-					return 4;
-				else {
-					System.out.println("Invalid key being asked for!");
-					return 0;
-				}
-			}
-			else {
-				return 0;
-			}
-		}
-		
-		// Catalyst RUBIS
-		if (experimentNo == 4 && systemNo == 1) {
-			
-		}
-		
-		// Schism TPCC 1w2p
-		if (experimentNo == 1 && systemNo == 2) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}				
-			else if (keyString.contains("d")) {
-				if (getIDfromParam(keyString, "d") <= 5)
-					return 0;
-				else 
-					return 1;
-			}
-			else {
-				// no features in key from weka, run random hashing
-				int part = Math.abs((int) (key.toString().hashCode()));
-				return part % 2;
-			}
-		}
-		
-		// Schism TPCC 2w2p
-		if (experimentNo == 2 && systemNo == 2) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}
-			else if (keyString.contains("w")) {
-				if (getIDfromParam(keyString, "w") == 1)
-					return 0;
-				else 
-					return 1;
-			}
-			else {
-				// no features in key from weka, run random hashing
-				int part = Math.abs((int) (key.toString().hashCode()));
-				return part % 2;
-			}
-		}
-		
-		// Schism TPCC 1w5p
-		if (experimentNo == 3 && systemNo == 2) {
-			if (keyString.startsWith("8")) {
-				System.out.println("Table 8 in the wrong KV-store");
-				return 0;
-			}				
-			else if (keyString.contains("d")) {
-				if (getIDfromParam(keyString, "d") <= 2)
-					return 0;
-				else if (getIDfromParam(keyString, "d") <= 4)
-					return 1;
-				else if (getIDfromParam(keyString, "d") <= 6)
-					return 2;
-				else if (getIDfromParam(keyString, "d") <= 9)
-					return 3;
-				else if (getIDfromParam(keyString, "d") <= 10)
-					return 4;
-				else {
-					System.out.println("Invalid key being asked for!");
-					return 0;
-				}
-			}
-			else {
-				// no features in key from weka, run random hashing
-				int part = Math.abs((int) (key.toString().hashCode()));
-				return part % 5;
-			}
-		}
-		
-		
-		
-		
-		
-		// Invalid parameters provided to partitioner
-		System.out.println("Invalid parameters provided to partitioner");
-		return 0;
-	}
+  @Override
+  public int getSegment(Object key) {
+    String text = key.toString();
+    if (text.startsWith("8")) return 0;
+    char field = experiment == 2 ? 'w' : 'd';
+    if (text.indexOf(field) < 0) return system == 1 ? 0 : Math.abs(text.hashCode() % nodes());
+    int id = KeyField.read(text, field);
+    if (experiment == 2) return id == 1 ? 0 : 1;
+    if (experiment == 1) return id <= 5 ? 0 : 1;
+    if (id > 10) return 0;
+    // The archived Schism rule groups district 9 with districts 7 and 8.
+    if (system == 2 && id == 9) return 3;
+    return Math.max(0, id - 1) / 2;
+  }
 }
-
