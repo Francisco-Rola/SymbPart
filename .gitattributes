@@ -1,0 +1,4 @@
+# Historical solver inputs are examples, not application source.
+archive/solver/*.smt2 linguist-detectable=false
+# Third-party ApproxMC headers in older checkouts.
+resources/include/approxmc/** linguist-vendored
